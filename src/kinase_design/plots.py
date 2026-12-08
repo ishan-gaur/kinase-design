@@ -1,6 +1,7 @@
 """Figures for the three measured EphB1 libraries."""
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -111,3 +112,14 @@ def plot_within_library_pairwise_hamming(
     fig.suptitle("Within-library pairwise distances")
     fig.tight_layout()
     return fig
+
+
+def display_figure(figure: Figure, path: Path | None = None):
+    """Render a notebook figure and close it, optionally saving a PNG."""
+    import marimo as mo
+
+    if path is not None:
+        figure.savefig(path, dpi=180)
+    output = mo.as_html(figure)
+    plt.close(figure)
+    return output

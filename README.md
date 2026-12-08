@@ -73,6 +73,36 @@ The script fits every unique sequence in the loaded redesigned library,
 including WT. Kernel positions are the positions that vary across those
 sequences. The current data have 538 sequences and 76 variable positions.
 
+## GP evaluation and guidance thresholds
+
+```bash
+uv run marimo edit notebooks/gp_training.py
+```
+
+The notebook fits separate activity and expression GPs, evaluates held-out
+Spearman correlations, then selects an activity guidance threshold. Choose the
+original 15 balanced holdouts or 10-fold CV; configuration and computation cells
+are visible, while presentation code is collapsed. All steps run directly.
+
+`data/evaluation_splits.csv` stores assignments by sequence. These historical
+splits use 505 redesigned sequences and 74 GP positions; the full training script
+above still includes WT and all 538 current sequences. Evaluations use the
+current loader's normalized labels. Seeds, positions, and source hashes are in
+`data/evaluation_config.json`.
+
+Results are saved under `outputs/gp_evaluation/<scheme>/`. The Spearman CSV has
+one row per split, plus a pooled row, with separate activity and expression
+columns. Pooled scores average held-out predictions per sequence before ranking.
+
+The threshold sweep uses ProteinMPNN marginals at masked positions and latent
+GP variance. It plots high- and low-activity group probabilities and their signed
+difference. Select the largest tested threshold with positive high-minus-low
+separation at every masking time. This group comparison supersedes the current
+manuscript wording about a success probability above 0.5. The newly fitted LOCKGP
+and default pMPNN temperature 0.3 can produce different thresholds from older
+clipped-BLOSUM diagnostic figures. Checkpoints and generated outputs are ignored
+by Git. The notebook's analysis and plotting helpers live in `src/kinase_design/`.
+
 ## Before submission
 
 The `ProteinGen source` CI check intentionally fails while ProteinGen points to
