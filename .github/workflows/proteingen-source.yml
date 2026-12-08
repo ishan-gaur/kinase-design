@@ -1,0 +1,31 @@
+name: ProteinGen source
+
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  pinned-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a pinned GitHub dependency before submission
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib
+          import re
+          import tomllib
+
+          project = tomllib.loads(pathlib.Path("pyproject.toml").read_text())
+          source = project["tool"]["uv"]["sources"]["proteingen"]
+          assert source.get("git") == "https://github.com/ishan-gaur/proteingen.git", (
+              "Replace the local ProteinGen source with its GitHub repository before submission."
+          )
+          assert re.fullmatch(r"[0-9a-f]{40}", source.get("rev", "")), (
+              "Pin ProteinGen to the full merged commit SHA."
+          )
+          lock = tomllib.loads(pathlib.Path("uv.lock").read_text())
+          package = next(p for p in lock["package"] if p["name"] == "proteingen")
+          locked_git = package["source"].get("git", "")
+          assert locked_git.startswith(source["git"] + "?") and locked_git.endswith("#" + source["rev"]), (
+              "Run uv lock after switching ProteinGen to GitHub."
+          )
+          PYTHON

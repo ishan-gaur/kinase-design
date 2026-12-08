@@ -1,0 +1,18 @@
+[project]
+name = "kinase-design"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "marimo>=0.26.1",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "polars>=2.2.0",
+    "proteingen[gp]",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+proteingen = { path = "/home/ishan/infra_projects/proteingen", editable = true }

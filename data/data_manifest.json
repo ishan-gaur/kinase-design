@@ -1,0 +1,23 @@
+{
+  "files": [
+    {
+      "path": "data/combis.csv",
+      "sha256": "638114b109510fb9b6742e2e503091e4546f76550f6eccccfe1e1c7c9b6ab9f6",
+      "rows": 666
+    },
+    {
+      "path": "data/guided.csv",
+      "sha256": "726b83f753786e62e73d9bc3b928690ac6ddc2b0c7bd948739e1cac10ff2ed84",
+      "rows": 95
+    },
+    {
+      "path": "data/singles.csv",
+      "sha256": "b597c6eb631dbbfdb46479ec5e911a6ae7c9ee1526a21a8799b91ec273741751",
+      "rows": 848
+    },
+    {
+      "path": "data/wt.fasta",
+      "sha256": "dd28ecdb527751713eb2d87a80a99d4d3233fa3eaba8c560cb6e701d0e78a122"
+    }
+  ]
+}

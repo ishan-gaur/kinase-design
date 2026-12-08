@@ -1,0 +1,7 @@
+notebooks/__marimo__/
+outputs/*
+!outputs/.gitkeep
+
+# Python-generated files
+__pycache__/
+*.py[oc]
