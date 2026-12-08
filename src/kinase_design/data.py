@@ -1,13 +1,17 @@
 """Load the three measured libraries with within-library WT normalization."""
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import torch
 from proteingen.data import ProteinDataset
 
 from .constants import DATA_DIR
+
+DatasetSplit = tuple[ProteinDataset, ProteinDataset | None, ProteinDataset]
 
 
 def load_data(
@@ -17,13 +21,13 @@ def load_data(
     guided: bool,
     targets: Sequence[str] = ("activity", "expression"),
 ) -> ProteinDataset:
-    """Combine selected libraries into a ProteinDataset, keeping WT.
+    """Load the selected libraries and put them into a ProteinDataset, keeping WT.
 
     The required flags select singles, combis (redesigned), and guided.
-    ``targets`` selects
-    activity and/or expression, in the requested order. Labels have shape (N,)
-    for one target or (N, K) for multiple targets. Shared sequences across
-    libraries remain separate observations after within-library normalization.
+    ``targets`` selects activity and/or expression, in the requested order.
+    Labels have shape (N,) for one target or (N, K) for multiple targets.
+    Shared sequences across libraries remain separate observations after
+    within-library normalization.
     """
     libraries = {"singles": singles, "combis": combis, "guided": guided}
     if not any(libraries.values()):
@@ -59,6 +63,46 @@ def load_tables() -> dict[str, pl.DataFrame]:
         name: _load_library(DATA_DIR / f"{name}.csv", wild_type)
         for name in ("singles", "combis", "guided")
     }
+
+
+def activity_balanced_splits(
+    dataset: ProteinDataset,
+    *,
+    activity: torch.Tensor,
+    seed: int | None = None,
+) -> list[DatasetSplit]:
+    """Draw 15 holdouts with 6 activity > 0.6 and 14 activity <= 0.6 rows."""
+    n = len(dataset)
+    if activity.shape != (n,) or not torch.isfinite(activity).all():
+        raise ValueError("Provide one finite activity value per sequence")
+    values = activity.detach().cpu().numpy()
+    high = np.flatnonzero(values > 0.6)
+    low = np.flatnonzero(values <= 0.6)
+    if len(high) < 6 or len(low) < 14 or n <= 20:
+        raise ValueError("Balanced holdouts need 6 high, 14 low, and training rows")
+    rng = np.random.default_rng(seed)
+    splits = []
+    for _ in range(15):
+        rows = np.concatenate(
+            [rng.choice(high, 6, replace=False), rng.choice(low, 14, replace=False)]
+        )
+        test = torch.zeros(n, dtype=torch.bool)
+        test[rows] = True
+        splits.append((dataset.select(~test), None, dataset.select(test)))
+    return splits
+
+
+def save_splits(splits: list[DatasetSplit], path: Path) -> None:
+    """Record train/val/test sequence membership for reproducing a fitted run."""
+    membership = {
+        f"split_{i}": {
+            "train": train.sequences,
+            "val": None if val is None else val.sequences,
+            "test": test.sequences,
+        }
+        for i, (train, val, test) in enumerate(splits)
+    }
+    path.write_text(json.dumps(membership, indent=2) + "\n")
 
 
 def _wild_type() -> str:

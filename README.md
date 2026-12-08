@@ -78,22 +78,28 @@ sequences. The current data have 538 sequences and 76 variable positions.
 ```bash
 uv run marimo edit notebooks/gp_training.py
 uv run marimo edit notebooks/pmpnn_expression.py
-uv run marimo edit notebooks/mask_free_approximation.py
+uv run marimo edit notebooks/product_of_marginals_approximation.py
 ```
 
 - **GP notebook:** fit models, held-out Spearman correlations, and guidance
-  threshold sweeps. Choose either the original 15 balanced holdouts or 10-fold CV.
+  threshold sweeps. Draw fresh 15 activity-balanced holdouts or shuffled 10-fold CV
+  from all 538 loaded redesigned sequences.
   The cells fit the models, evaluate held-out predictions, then compute masked
   predictions and select the activity guidance threshold.
 - **pMPNN notebook:** fit expression versus log likelihood on training rows and
-  report held-out Spearman correlations. Cached likelihoods are the default;
-  recomputation uses ProteinGen teacher-forced decoding (10 orders, temperature 1).
-  Choose the original 15 random pMPNN holdouts or either GP split scheme.
-- **Mask-free notebook:** compare pMPNN marginals with empirical completion
+  report held-out Spearman correlations. Draw fresh 15 random holdouts or
+  either GP split scheme. Draw fresh decoding orders for ProteinGen
+  teacher-forced scoring (10 per sequence, temperature 1). The fresh scoring
+  seed causes all 538 sequences to be scored each run. Scores are stored under
+  `outputs/pmpnn_likelihoods/` using the seed and other scoring settings as a key.
+- **Product-of-marginals notebook:** compare pMPNN marginals with empirical completion
   frequencies and soft GP predictions with average completion predictions.
-  Defaults to cached paper samples and predictions. Set `recompute_predictions`
-  to reevaluate with newly fitted GPs, or `regenerate_samples` to sample new
-  sequences using ProteinGen and evaluate them.
+  Defaults to cached paper samples and evaluates them with the activity and
+  expression GPs trained on the whole redesigned library. Missing checkpoints
+  trigger `scripts/train_lock_gp.py`. Set `regenerate_samples` to sample new
+  sequences using ProteinGen and evaluate them. Each regeneration uses a fresh
+  seed, recorded with its output, and an independent decoding order per parent.
+  The 100 completions of a parent reuse its remaining decoding order.
 
 Notebook settings are editable configuration cells; helpers and plots live in
 `src/kinase_design/`. Results go under `outputs/`.
@@ -115,13 +121,51 @@ by Git. The notebook's analysis and plotting helpers live in `src/kinase_design/
 
 ### Historical splits and cached results
 
-`data/evaluation_splits.csv` stores assignments by sequence, independent of CSV
-row order. The original evaluations use 505 redesigned sequences and 74 GP
-positions; the full training script above still includes WT and all 538 current
-sequences. pMPNN likelihood scoring uses the original 76 design positions.
-Current evaluations use the normalized labels from `load_data`, so results can
-change from the archived analyses when measurement aggregation differs.
-`data/evaluation_config.json` records seeds, positions, and source hashes.
+Random splitting is provided by `ProteinDataset`:
+
+```python
+dataset.split(n_splits=10)  # shuffled tenfold; every row tested once
+dataset.split(test_size=0.2)  # five disjoint folds
+dataset.split(n_splits=15, test_size=20, disjoint=False)  # repeated holdouts
+```
+
+Each returns `(train, val, test)` tuples; `val` is `None` by default. ProteinGen
+also supports `val_size`, implemented by splitting each non-test dataset again
+with `n_splits=1`. Fractions refer to the full dataset. The paper evaluations use
+no validation set: training uses the test complement. Sizes can be counts or
+fractions; `-1` means the rest. By default, test
+sets are disjoint. `activity_balanced_splits(dataset, activity=..., seed=...)`
+retains the paper's 15 holdouts with 6 activity > 0.6 and 14 activity <= 0.6 rows.
+The notebooks pass these dataset tuples directly to GP fitting, held-out
+prediction, and threshold evaluation. pMPNN expression datasets carry
+`log_likelihood` observations before splitting, so regression also consumes the
+train/test datasets directly. Validation rows are excluded from training and
+test metrics. `save_splits(splits, path)` only serializes membership to JSON.
+
+All notebook split schemes draw fresh assignments. GP fitting does not reset
+the random seed, and threshold masking orders and bootstrap resamples are fresh
+on each execution. The helpers retain optional seeds for deterministic tests.
+For paired GP/pMPNN comparisons, reuse saved assignments.
+Each training run saves its train/validation/test membership in `splits.json`;
+checkpoint consumers load its model names rather than creating another random
+split. Existing checkpoints with the old CSV manifest remain loadable.
+
+Both notebooks now evaluate all 538 redesigned sequences. The GP notebook derives
+76 variable positions from those sequences. The original loader removed
+nonpositive-rate replicates before averaging, entirely excluding 33 sequences
+whose rates were all negative (13 ProteinMPNN, 20 F2S). The current loader clips
+those rates to zero and retains the sequences. WT was already in the historical
+505. This preprocessing change also changes means for sequences with mixed-sign
+replicates, so fresh results need not match archived evaluations.
+
+`data/evaluation_splits.csv` remains an archival record of the original
+505-sequence assignments. `data/evaluation_config.json` records original seeds,
+74 GP positions, 76 pMPNN scoring positions, and source hashes. Cached mask-free
+experiments retain their original position set and provenance.
+
+ProteinGen's `dataset.select(indices)` returns another `ProteinDataset`, preserving
+sequences, labels, and all observations together. Row indices or boolean masks
+can come from any splitter; kinase-specific balancing stays in kinase-design.
 
 The compressed mask-free cache is about 0.9 MB: 50 parent sequences, five masking
 levels, and 100 completions per parent per level. The NPZ contains parents,

@@ -12,19 +12,18 @@ def _():
     import numpy as np
 
     from kinase_design.constants import DATA_DIR, OUTPUTS_DIR
-    from kinase_design.data import load_data
-    from kinase_design.evaluation import (
+    from kinase_design.data import activity_balanced_splits, load_data
+    from kinase_design.lockgp import (
         fit_gp_splits,
-        load_splits,
         predict_gp_splits,
-        spearman_correlations,
     )
-    from kinase_design.evaluation_plots import (
+    from kinase_design.plots import (
+        display_figure,
         plot_expression_distribution,
         plot_heldout_predictions,
         plot_thresholds,
     )
-    from kinase_design.plots import display_figure
+    from kinase_design.metrics import spearman_correlations
     from kinase_design.thresholds import (
         masked_predictions,
         select_activity_threshold,
@@ -39,7 +38,7 @@ def _():
         fit_gp_splits,
         json,
         load_data,
-        load_splits,
+        activity_balanced_splits,
         masked_predictions,
         mo,
         np,
@@ -59,10 +58,10 @@ def _(mo):
     mo.md("""
     # GP training, held-out prediction, and guidance thresholds
 
-    Choose the original **15 balanced holdouts** or **10-fold evaluation** below.
-    Both use the saved 505-sequence cohort and 74 GP positions. The loader still
-    includes WT; the historical evaluation assignments determine which rows enter
-    these fits. To evaluate other input data, supply a matching split table.
+    By default you can choose one of two different splits to see how the
+    heldout performance changes:
+    **15 activity-balanced holdouts** (6 high + 14 low activity variants per split) or
+    **10-fold CV**.
 
     Each plotted point averages only predictions from models that held that
     sequence out. Results for the two schemes are saved separately. Change the
@@ -80,14 +79,27 @@ def _(mo):
 
 
 @app.cell
-def _(DATA_DIR, OUTPUTS_DIR, json, load_data, load_splits, scheme):
+def _(
+    DATA_DIR,
+    OUTPUTS_DIR,
+    json,
+    load_data,
+    activity_balanced_splits,
+    scheme,
+):
     config = json.loads((DATA_DIR / "evaluation_config.json").read_text())
     targets = ["activity", "expression"]
     dataset = load_data(singles=False, combis=True, guided=False, targets=targets)
-    splits = load_splits(scheme.value)
-    positions = config["gp_positions"]
+    if scheme.value == "balanced":
+        splits = activity_balanced_splits(dataset, activity=dataset.labels[:, 0])
+    else:
+        splits = dataset.split(n_splits=10)
+    positions = [
+        position
+        for position, residues in enumerate(zip(*dataset.sequences, strict=True))
+        if len(set(residues)) > 1
+    ]
     maxiter = 2000
-    seed = config["gp_seeds"][scheme.value]
     output_dir = OUTPUTS_DIR / "gp_evaluation" / scheme.value
     return (
         config,
@@ -95,7 +107,6 @@ def _(DATA_DIR, OUTPUTS_DIR, json, load_data, load_splits, scheme):
         maxiter,
         output_dir,
         positions,
-        seed,
         splits,
         targets,
     )
@@ -103,22 +114,18 @@ def _(DATA_DIR, OUTPUTS_DIR, json, load_data, load_splits, scheme):
 
 @app.cell
 def _(
-    dataset,
     fit_gp_splits,
     maxiter,
     output_dir,
     positions,
-    seed,
     splits,
     targets,
 ):
     models = fit_gp_splits(
-        dataset,
         splits,
         positions,
         targets,
         maxiter=maxiter,
-        seed=seed,
         output_dir=output_dir,
     )
     return (models,)
@@ -126,7 +133,6 @@ def _(
 
 @app.cell
 def _(
-    dataset,
     mo,
     models,
     output_dir,
@@ -135,7 +141,7 @@ def _(
     splits,
     targets,
 ):
-    predictions = predict_gp_splits(models, dataset, splits, targets)
+    predictions = predict_gp_splits(models, splits, targets)
     correlations = spearman_correlations(predictions)
     predictions.write_csv(output_dir / "heldout_predictions.csv")
     correlations.write_csv(output_dir / "spearman.csv")
@@ -156,18 +162,13 @@ def _(mo):
     ## Guidance threshold selection
 
     At masked positions, use pMPNN amino-acid probabilities as the GP input.
-    Use 11 masking times (including both endpoints) and latent GP variance.
-    The original diagnostics have pMPNN temperature 1.0 and 0.3 versions; this
-    notebook defaults to 0.3 and evaluates the newly fitted LOCKGP models.
+    Use 11 masking times (including both endpoints) and temperate 0.3 for PMPNN.
 
     For activity, select the largest tested threshold with a positive **high minus
-    low** difference at every masking time. This compares mean success probabilities
-    between measured activity groups; it does not require either probability to
-    exceed 0.5. If no tested threshold qualifies, report that explicitly.
-    For expression, inspect the predicted-value distribution and probability
-    curves; the paper chose 0.5 WT from the separation between prediction clusters.
-    These data select guidance settings, so this is not an independent test of
-    the selected threshold. Changing thresholds reuses the masked predictions.
+    low** difference at every masking time.
+    For expression, the paper chose 0.5 WT from the separation between prediction clusters.
+    We include the same high minus low differences here for completeness, not
+    because they were used for threshold selection in the paper.
     """)
 
 
@@ -183,7 +184,6 @@ def _(display_figure, output_dir, plot_expression_distribution, predictions):
 def _(DATA_DIR, config, np):
     structure_path = DATA_DIR / "ephb1_structure.cif"
     times = np.linspace(0, 1, config["mask_time_points"]).tolist()
-    mask_seed = config["mask_seed"]
     pmpnn_temperature = 0.3
     batch_size = 32
     device = "cpu"  # Change to "cuda" when available.
@@ -192,7 +192,6 @@ def _(DATA_DIR, config, np):
         batch_size,
         device,
         include_observation_noise,
-        mask_seed,
         pmpnn_temperature,
         structure_path,
         times,
@@ -202,10 +201,8 @@ def _(DATA_DIR, config, np):
 @app.cell
 def _(
     batch_size,
-    dataset,
     device,
     include_observation_noise,
-    mask_seed,
     masked_predictions,
     models,
     output_dir,
@@ -218,14 +215,12 @@ def _(
 ):
     masked = masked_predictions(
         models,
-        dataset,
         splits,
         targets,
         structure_path,
         positions,
         times=times,
         temperature=pmpnn_temperature,
-        seed=mask_seed,
         batch_size=batch_size,
         device=device,
         include_observation_noise=include_observation_noise,

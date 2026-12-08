@@ -1,15 +1,15 @@
 import numpy as np
-import polars as pl
 import torch
 from proteingen.data import ProteinDataset
 
 from kinase_design.constants import DATA_DIR
-from kinase_design.evaluation import (
+from kinase_design.lockgp import (
     fit_gp_splits,
     load_gp_splits,
     predict_gp_splits,
 )
-from kinase_design.mask_free import evaluate_samples, load_samples, marginal_distances
+from kinase_design.metrics import marginal_distances
+from kinase_design.pmpnn_sampling import evaluate_samples, load_samples
 
 
 def test_cache_preserves_unmasked_residues():
@@ -34,11 +34,8 @@ def test_gp_holdout_checkpoint_and_soft_endpoint(tmp_path):
         sequences=["AA", "AC", "AD", "AE"],
         labels=torch.tensor([[0.0, 1.0], [1.0, 2.0], [2.0, 4.0], [3.0, 8.0]]),
     )
-    splits = pl.DataFrame(
-        {"variant": dataset.sequences, "split_0": [False, False, False, True]}
-    )
+    splits = [(dataset.select([0, 1, 2]), None, dataset.select([3]))]
     models = fit_gp_splits(
-        dataset,
         splits,
         [1],
         ["activity", "expression"],
@@ -46,9 +43,9 @@ def test_gp_holdout_checkpoint_and_soft_endpoint(tmp_path):
         seed=7,
         output_dir=tmp_path,
     )
-    loaded = load_gp_splits(tmp_path, splits, ["activity", "expression"])
-    expected = predict_gp_splits(models, dataset, splits, ["activity", "expression"])
-    actual = predict_gp_splits(loaded, dataset, splits, ["activity", "expression"])
+    loaded = load_gp_splits(tmp_path, ["activity", "expression"])
+    expected = predict_gp_splits(models, splits, ["activity", "expression"])
+    actual = predict_gp_splits(loaded, splits, ["activity", "expression"])
     assert actual["variant"].to_list() == ["AE", "AE"]
     np.testing.assert_allclose(actual["predicted"], expected["predicted"])
     for model in loaded["split_0"].values():
