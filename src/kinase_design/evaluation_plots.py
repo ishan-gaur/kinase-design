@@ -98,3 +98,60 @@ def plot_expression_distribution(predictions: pl.DataFrame) -> Figure:
     ax.set(xlabel="Held-out predicted expression / WT", ylabel="Sequences")
     ax.legend(frameon=False)
     return fig
+
+
+def plot_marginal_distances(distances: pl.DataFrame) -> Figure:
+    """Empirical CDF of per-position TV distance at each masking level."""
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    for percentage in distances["mask_percentage"].unique().sort():
+        values = (
+            distances.filter(pl.col("mask_percentage") == percentage)["tv"]
+            .sort()
+            .to_numpy()
+        )
+        ax.step(
+            values,
+            np.arange(1, len(values) + 1) / len(values),
+            where="post",
+            label=f"{percentage}%",
+        )
+    ax.set(
+        xlabel="Total variation distance",
+        ylabel="Cumulative fraction",
+        xlim=(0, 1),
+        ylim=(0, 1),
+    )
+    ax.legend(title="Positions masked", frameon=False)
+    return fig
+
+
+def plot_approximation_errors(errors: pl.DataFrame) -> Figure:
+    """Median absolute GP prediction errors with bootstrap 95% intervals."""
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+    for ax, target in zip(axes, ["activity", "expression"], strict=True):
+        for source, label in [
+            ("pmpnn_soft", "pMPNN marginals"),
+            ("empirical_soft", "Empirical marginals"),
+        ]:
+            part = errors.filter(
+                (pl.col("target") == target) & (pl.col("marginals") == source)
+            ).sort("mask_percentage")
+            median = part["median"].to_numpy()
+            interval = np.stack(
+                [median - part["lower"].to_numpy(), part["upper"].to_numpy() - median]
+            )
+            ax.errorbar(
+                part["mask_percentage"],
+                median,
+                yerr=interval,
+                marker="o",
+                capsize=3,
+                label=label,
+            )
+        ax.set(
+            title=target.capitalize(),
+            xlabel="Positions masked (%)",
+            ylabel="Absolute error / WT",
+        )
+        ax.legend(frameon=False)
+    return fig

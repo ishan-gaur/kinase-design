@@ -73,22 +73,32 @@ The script fits every unique sequence in the loaded redesigned library,
 including WT. Kernel positions are the positions that vary across those
 sequences. The current data have 538 sequences and 76 variable positions.
 
-## GP evaluation and guidance thresholds
+## Paper evaluations
 
 ```bash
 uv run marimo edit notebooks/gp_training.py
+uv run marimo edit notebooks/pmpnn_expression.py
+uv run marimo edit notebooks/mask_free_approximation.py
 ```
 
-The notebook fits separate activity and expression GPs, evaluates held-out
-Spearman correlations, then selects an activity guidance threshold. Choose the
-original 15 balanced holdouts or 10-fold CV; configuration and computation cells
-are visible, while presentation code is collapsed. All steps run directly.
+- **GP notebook:** fit models, held-out Spearman correlations, and guidance
+  threshold sweeps. Choose either the original 15 balanced holdouts or 10-fold CV.
+  The cells fit the models, evaluate held-out predictions, then compute masked
+  predictions and select the activity guidance threshold.
+- **pMPNN notebook:** fit expression versus log likelihood on training rows and
+  report held-out Spearman correlations. Cached likelihoods are the default;
+  recomputation uses ProteinGen teacher-forced decoding (10 orders, temperature 1).
+  Choose the original 15 random pMPNN holdouts or either GP split scheme.
+- **Mask-free notebook:** compare pMPNN marginals with empirical completion
+  frequencies and soft GP predictions with average completion predictions.
+  Defaults to cached paper samples and predictions. Set `recompute_predictions`
+  to reevaluate with newly fitted GPs, or `regenerate_samples` to sample new
+  sequences using ProteinGen and evaluate them.
 
-`data/evaluation_splits.csv` stores assignments by sequence. These historical
-splits use 505 redesigned sequences and 74 GP positions; the full training script
-above still includes WT and all 538 current sequences. Evaluations use the
-current loader's normalized labels. Seeds, positions, and source hashes are in
-`data/evaluation_config.json`.
+Notebook settings are editable configuration cells; helpers and plots live in
+`src/kinase_design/`. Results go under `outputs/`.
+
+### GP evaluation details
 
 Results are saved under `outputs/gp_evaluation/<scheme>/`. The Spearman CSV has
 one row per split, plus a pooled row, with separate activity and expression
@@ -102,6 +112,27 @@ manuscript wording about a success probability above 0.5. The newly fitted LOCKG
 and default pMPNN temperature 0.3 can produce different thresholds from older
 clipped-BLOSUM diagnostic figures. Checkpoints and generated outputs are ignored
 by Git. The notebook's analysis and plotting helpers live in `src/kinase_design/`.
+
+### Historical splits and cached results
+
+`data/evaluation_splits.csv` stores assignments by sequence, independent of CSV
+row order. The original evaluations use 505 redesigned sequences and 74 GP
+positions; the full training script above still includes WT and all 538 current
+sequences. pMPNN likelihood scoring uses the original 76 design positions.
+Current evaluations use the normalized labels from `load_data`, so results can
+change from the archived analyses when measurement aggregation differs.
+`data/evaluation_config.json` records seeds, positions, and source hashes.
+
+The compressed mask-free cache is about 0.9 MB: 50 parent sequences, five masking
+levels, and 100 completions per parent per level. The NPZ contains parents,
+position/order arrays, masks, pMPNN marginals, and amino-acid indices for generated
+completions. Reconstruct full completions by replacing the parent's residues at
+`positions` using `alphabet[completions]`. Cached prediction CSVs are from the
+**original fitted ensemble**; they are not predictions from newly trained GPs.
+`data/cache/mask_free_metadata.json` records provenance and array shapes.
+Prediction errors are absolute differences in WT-normalized units; intervals
+bootstrap parents. TV distances use all 100 completions, matching the original
+analysis code (the attached manuscript caption says 50).
 
 ## Before submission
 

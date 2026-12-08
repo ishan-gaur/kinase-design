@@ -1,0 +1,48 @@
+{
+  "description": "Original 15-model LOCK-GP ensemble predictions, not newly fitted models.",
+  "n_parents": 50,
+  "n_completions": 100,
+  "percentages": [
+    20,
+    40,
+    60,
+    80,
+    100
+  ],
+  "temperature": 0.3,
+  "seed": 20261022,
+  "alphabet": "ARNDCQEGHILKMFPSTWYV",
+  "position_numbering": "zero-based full-length sequence",
+  "array_shapes": {
+    "probabilities": "[level,parent,position,amino_acid]",
+    "completions": "[level,parent,completion,position]",
+    "masks": "[level,parent,position]"
+  },
+  "sources": {
+    "completions_shard0_mask100.npz": "66f7c7f4e09677cea339420cd68604117e5ea21d82c581656e5ef8be0596a4fd",
+    "completions_shard0_mask20.npz": "73ff5e10da6b21568b39bd46ad7fce6bb5d3ffe66cdd47a91fc0b85d2ab732bd",
+    "completions_shard0_mask40.npz": "998c0fa3abf630433060fd57133cf67d0bf2d904f72413fc3c57da52393ee442",
+    "completions_shard0_mask60.npz": "d4d06bd9776723463a4a376d1c27ce970fcc17f755e33a253d7018503ad1f9c3",
+    "completions_shard0_mask80.npz": "4cd641885e245e6e3dc10e17f336eda3ceb9c2421b7f615cf2d73250c17baf5a",
+    "completions_shard1_mask100.npz": "8f31b25dc173505b451b7b258e6571b89470c09ca8a46769bba68e4005785bca",
+    "completions_shard1_mask20.npz": "f70ea9c1fb3a3dfcc5e95394d1c1d4822e76bbd7abd07dc677d7b6b7f41d32af",
+    "completions_shard1_mask40.npz": "5f45b31942029ec6e8e140594c6141effcd6b7e68390121a5206e6f91f57f1ee",
+    "completions_shard1_mask60.npz": "257b4585e59cb4e9a7696c7b92eb2654d1210f4be93c05a7896b242867a6e82b",
+    "completions_shard1_mask80.npz": "27976e954ac55babfbcb1cd1332cf99c5ddf489b726c241c6dfd047f9497e700",
+    "completions_shard2_mask100.npz": "2db0cb3086bf44ee21843f85f5a43e87282bbddeefa07d47dfc508b9e8bbf70f",
+    "completions_shard2_mask20.npz": "59ebb1c7e5ff00613452f1e65a2098cc0a897e73b9aeca59d7420c5f909fbbde",
+    "completions_shard2_mask40.npz": "4aeae616c097dcf4848400817b8d875ee135d22301c9f216184bbb502ae679c9",
+    "completions_shard2_mask60.npz": "ba595ce15b34da8f9a59d86215e006d6777983848b402619d561dc0fd6acebeb",
+    "completions_shard2_mask80.npz": "88686d2fd9bef1d3d860b570443853a07c98d574d9d488c2beaefcbfa11628e9",
+    "completions_shard3_mask100.npz": "907d6870e5afde01498baa3d82fbfd4763f49dfe69df17f6536060a6a047329e",
+    "completions_shard3_mask20.npz": "1eddbaad5e0866f0348f48e7587181d3cda0abfbab1933d2542de00d667f39bb",
+    "completions_shard3_mask40.npz": "9ecef0bb81b7661d4adc65d6884d960a6b589bbc378f7ff633bb9cd4270175df",
+    "completions_shard3_mask60.npz": "bbf60afd42d7e3e34e07ab5357661f809f81568819fc4b8ac7b934da02dbf951",
+    "completions_shard3_mask80.npz": "765d194ede20127b1d3dc8a015a63cd68f724767c7bd918c4aab67a2c30ec8ec",
+    "parents_shard0.npz": "ef7f29d6124f64937d4d81124840e4a7533156c520fb6bc5a941d64948dd6fc5",
+    "parents_shard1.npz": "d65e8bcc3885cb481a8accf291c8ab7c2b57f632ad3725ec4dab797b7111c60b",
+    "parents_shard2.npz": "356d60700921b0650844711b15c7ab817fa24b49712357de66b4a79f293a5849",
+    "parents_shard3.npz": "4758a6b3c6894b31b30d9ca4fc30de70aeecfd4040a445c890c4c219134b1db3"
+  },
+  "predictions_source_sha256": "4ec08c66baa416caf57aa92af4dfd095da3498aa727ce6338f413358877fbb85"
+}
