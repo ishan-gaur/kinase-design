@@ -274,3 +274,30 @@ def display_figure(figure: Figure, path: Path | None = None):
     output = mo.as_html(figure)
     plt.close(figure)
     return output
+
+
+def plot_library_comparison(
+    comparison: pl.DataFrame, pairwise: Mapping[str, np.ndarray]
+) -> Figure:
+    """Compare diversity and WT-normalized GP means across four libraries."""
+    fig, (wt_ax, pair_ax, gp_ax) = plt.subplots(1, 3, figsize=(16, 4.5), layout="constrained")
+    colors = {**COLORS, "sampled": "#862d83"}
+    for library in (*LIBRARY_NAMES, "sampled"):
+        group = comparison.filter(pl.col("library") == library)
+        style = {"color": colors[library], "label": library}
+        wt_ax.ecdf(group["distance_to_wt"].to_numpy(), **style)
+        if pairwise[library].size:
+            pair_ax.ecdf(pairwise[library], **style)
+        sampled = library == "sampled"
+        gp_ax.scatter(
+            group["predicted_expression"], group["predicted_activity"],
+            s=40 if sampled else 16, marker="D" if sampled else "o",
+            alpha=0.85 if sampled else 0.5, **style,
+        )
+    wt_ax.set(xlabel="Hamming distance from WT", ylabel="Cumulative fraction of sequences")
+    pair_ax.set(xlabel="Within-library Hamming distance", ylabel="Cumulative fraction of pairs")
+    gp_ax.set(xlabel="GP-predicted expression / WT", ylabel="GP-predicted activity / WT")
+    gp_ax.legend()
+    for axis in (wt_ax, pair_ax, gp_ax):
+        axis.grid(alpha=0.2)
+    return fig

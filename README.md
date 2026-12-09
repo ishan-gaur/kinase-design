@@ -79,8 +79,10 @@ sequences. The current data have 538 sequences and 76 variable positions.
 uv run marimo edit notebooks/02_gp_training.py
 uv run marimo edit notebooks/03_product_of_marginals_approximation.py
 uv run marimo edit notebooks/04_pmpnn_expression.py
+uv run marimo edit notebooks/05_sampled_library_comparison.py
 ```
 
+- **Sampled library comparison:** choose a sampling run to compare selected sequences with singles, combis, and guided by WT distance, within-library pairwise distance, and GP-predicted activity and expression. The notebook saves predictions, a summary, and the comparison figure under the selected run.
 - **GP notebook:** fit models, held-out Spearman correlations, and guidance
   threshold sweeps. Draw fresh 15 activity-balanced holdouts or shuffled 10-fold CV
   from all 538 loaded redesigned sequences.
