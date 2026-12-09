@@ -84,12 +84,10 @@ def masked_predictions(
                         soft_ohe[masked.cpu()] = probabilities[masked].cpu()
                     for column, target in enumerate(targets):
                         model = models[split][target]
-                        mean, log_variance = model(soft_ohe)
+                        mean, log_variance = model(
+                            soft_ohe, include_observation_noise=include_observation_noise
+                        )
                         variance = log_variance.exp()
-                        if not include_observation_noise:
-                            variance -= (
-                                model.gp.likelihood.noise * model.target_std.square()
-                            )
                         results.append(
                             pl.DataFrame(
                                 {

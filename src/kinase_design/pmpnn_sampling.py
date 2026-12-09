@@ -102,13 +102,17 @@ def compute_marginals_and_sample_joint_completions(
                     :, :, amino_ids
                 ].exp()
                 predicted /= predicted.sum(-1, keepdim=True)
-                masked = (partial[:, positions] == model.tokenizer.mask_token_id).numpy()
+                masked = (
+                    partial[:, positions] == model.tokenizer.mask_token_id
+                ).numpy()
                 soft = np.eye(len(alphabet), dtype=np.float32)[parent_encoded]
                 soft[masked] = predicted.cpu().numpy()[masked]
 
                 # Draw joint completions from that same partial sequence,
                 # following the parent's remaining decoding order in every replicate.
-                parent_rows = torch.arange(len(sequences)).repeat_interleave(n_completions)
+                parent_rows = torch.arange(len(sequences)).repeat_interleave(
+                    n_completions
+                )
                 completed = []
                 for start in range(0, len(parent_rows), batch_size):
                     rows = parent_rows[start : start + batch_size]
@@ -234,57 +238,12 @@ def evaluate_samples(
 
 
 @torch.no_grad()
-def score_sequences(
-    sequences: list[str],
-    structure_path: Path,
-    positions: list[int],
-    *,
-    n_orders: int,
-    seed: int,
-    batch_size: int,
-    device: str,
-) -> pl.DataFrame:
-    """Mean log likelihood per designed residue over random teacher-forced orders.
-
-    Temperature is 1.0, matching the original likelihood feature (not sampling).
-    Other residues remain visible. This is not a one-pass pseudo-likelihood.
-    """
-    model = ProteinMPNN("proteinmpnn").to(device).eval()
-    positions = torch.tensor(positions)
-    scores = []
-    with (
-        model.conditioned_on({"structure": load_pdb(structure_path)}),
-        model.with_temp(1.0),
-    ):
-        for order_index in range(n_orders):
-            rng = torch.Generator().manual_seed(seed + order_index)
-            orders = [
-                positions[torch.randperm(len(positions), generator=rng)]
-                for _ in sequences
-            ]
-            trajectory = compute_decoding_log_prob_trajectory(
-                sequences, model, orders, batch_size
-            )
-            scores.append(
-                torch.stack(
-                    [
-                        values.mean()
-                        for values in trajectory["decoded_position_log_probs"]
-                    ]
-                )
-            )
-    return pl.DataFrame(
-        {"variant": sequences, "log_likelihood": torch.stack(scores).mean(0).numpy()}
-    )
-
-
 def load_scores(
     sequences: list[str],
     structure_path: Path,
     positions: list[int],
     *,
     n_orders: int,
-    seed: int,
     batch_size: int,
     device: str,
     cache_dir: Path,
@@ -292,9 +251,9 @@ def load_scores(
 ) -> pl.DataFrame:
     """Reuse sequence likelihoods, scoring missing rows on demand.
 
-    Cache identity includes structure contents, positions, order count, and seed;
-    changed scoring settings cannot reuse incompatible values. The shipped 505-row
-    cache seeds only the original settings. Train/test assignments are irrelevant.
+    Cache identity includes structure contents, positions, and order count.
+    Reuse the shipped scores when settings match; draw fresh decoding orders
+    for missing rows. Set recompute=True to rescore all requested sequences.
     """
     settings = {
         "model": "proteinmpnn",
@@ -302,7 +261,6 @@ def load_scores(
         "structure_sha256": hashlib.sha256(structure_path.read_bytes()).hexdigest(),
         "positions": positions,
         "n_orders": n_orders,
-        "seed": seed,
     }
     key = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
     cache_path = cache_dir / f"{key}.csv"
@@ -310,7 +268,6 @@ def load_scores(
     matches_original = (
         positions == original["pmpnn_positions"]
         and n_orders == original["pmpnn_score_orders"]
-        and seed == original["pmpnn_score_seed"]
         and settings["structure_sha256"]
         == original["sources"]["data/af3_outputs/ephb1_wt_only_7kpm_template.cif"]
     )
@@ -333,15 +290,30 @@ def load_scores(
             f"Scoring {len(missing)} missing pMPNN sequences ({n_orders} orders each)",
             flush=True,
         )
-        new = score_sequences(
-            missing,
-            structure_path,
-            positions,
-            n_orders=n_orders,
-            seed=seed,
-            batch_size=batch_size,
-            device=device,
-        )
+        model = ProteinMPNN("proteinmpnn").to(device).eval()
+        scored_positions = torch.tensor(positions)
+        order_scores = []
+        with (
+            model.conditioned_on({"structure": load_pdb(structure_path)}),
+            model.with_temp(1.0),
+        ):
+            for _ in range(n_orders):
+                orders = [
+                    scored_positions[torch.randperm(len(positions))] for _ in missing
+                ]
+                trajectory = compute_decoding_log_prob_trajectory(
+                    missing, model, orders, batch_size
+                )
+                order_scores.append(
+                    torch.stack(
+                        [
+                            values.mean()
+                            for values in trajectory["decoded_position_log_probs"]
+                        ]
+                    )
+                )
+        values = torch.stack(order_scores).mean(0)
+        new = pl.DataFrame({"variant": missing, "log_likelihood": values.numpy()})
         scores = pl.concat([scores, new], how="vertical_relaxed")
     cache_dir.mkdir(parents=True, exist_ok=True)
     scores.write_csv(cache_path)

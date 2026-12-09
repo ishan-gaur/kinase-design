@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+from unittest.mock import MagicMock
 
 import polars as pl
+import torch
 
 from kinase_design import pmpnn_sampling
 
@@ -35,27 +37,35 @@ def test_cache_misses_and_scoring_settings(monkeypatch, tmp_path):
 
     def score(sequences, *args, **kwargs):
         calls.append(sequences)
-        return pl.DataFrame(
-            {"variant": sequences, "log_likelihood": [-2.0] * len(sequences)}
-        )
+        return {
+            "decoded_position_log_probs": [torch.full((2,), -2.0) for _ in sequences]
+        }
 
-    monkeypatch.setattr(pmpnn_sampling, "score_sequences", score)
+    factory = MagicMock()
+    monkeypatch.setattr(pmpnn_sampling, "ProteinMPNN", factory)
+    monkeypatch.setattr(pmpnn_sampling, "load_pdb", lambda path: None)
+    monkeypatch.setattr(pmpnn_sampling, "compute_decoding_log_prob_trajectory", score)
     kwargs = {
         "n_orders": 10,
-        "seed": 12,
         "batch_size": 4,
         "device": "cpu",
         "cache_dir": tmp_path / "cache",
     }
     result = pmpnn_sampling.load_scores(["AC", "AA", "AC"], structure, [0, 1], **kwargs)
-    assert calls == [["AC"]]
+    assert calls == [["AC"]] * 10
     assert result["variant"].to_list() == ["AC", "AA", "AC"]
     assert result["log_likelihood"].to_list() == [-2.0, -1.0, -2.0]
     pmpnn_sampling.load_scores(["AA", "AC"], structure, [0, 1], **kwargs)
-    assert calls == [["AC"]]
-    for changed in ({"seed": 13}, {"n_orders": 2}):
-        pmpnn_sampling.load_scores(["AA", "AC"], structure, [0, 1], **(kwargs | changed))
-        assert calls[-1] == ["AA", "AC"]
+    assert calls == [["AC"]] * 10
+    assert factory.call_count == 1  # A cache hit must not construct a model.
+    pmpnn_sampling.load_scores(
+        ["AA", "AC"], structure, [0, 1], **(kwargs | {"n_orders": 2})
+    )
+    assert calls[-1] == ["AA", "AC"]
+    pmpnn_sampling.load_scores(
+        ["AA", "AC"], structure, [0, 1], recompute=True, **kwargs
+    )
+    assert calls[-1] == ["AA", "AC"]
     pmpnn_sampling.load_scores(["AA", "AC"], structure, [1], **kwargs)
     assert calls[-1] == ["AA", "AC"]
     structure.write_text("another structure")

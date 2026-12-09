@@ -124,7 +124,7 @@ async def _(OUTPUTS_DIR):
         for target in _targets
         for filename in ("config.json", "model.pt")
     ):
-        _script = PROJECT_DIR / "scripts" / "train_lock_gp.py"
+        _script = PROJECT_DIR / "scripts" / "01_train_lock_gp.py"
         _training = await asyncio.create_subprocess_exec(sys.executable, str(_script))
         if await _training.wait() != 0:
             raise RuntimeError(f"GP training failed. See the output from {_script}.")

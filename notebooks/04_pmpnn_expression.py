@@ -7,7 +7,6 @@ app = marimo.App(width="full")
 @app.cell(hide_code=True)
 def _():
     import json
-    import secrets
 
     import marimo as mo
     from proteingen.data import ProteinDataset
@@ -25,7 +24,6 @@ def _():
         display_figure,
         evaluate_expression,
         json,
-        secrets,
         load_data,
         activity_balanced_splits,
         save_splits,
@@ -42,9 +40,9 @@ def _(mo):
     # Expression prediction from pMPNN log likelihood
 
     Fit a straight line and a constant residual variance on each training set;
-    evaluate Spearman correlation on held-out sequences. Each run draws fresh
-    decoding orders (10 per sequence, temperature 1) and scores all 538 sequences.
-    Scores are cached under that run's seed; changing the seed recomputes them.
+    evaluate Spearman correlation on held-out sequences. Reuse cached likelihoods
+    and score missing sequences with fresh decoding orders (10 per sequence,
+    temperature 1). Set `recompute_likelihoods = True` to rescore all 538 sequences.
 
     `random` draws 15 fresh random 20-sequence holdouts. `balanced` draws 6 high-
     and 14 low-activity variants per holdout. All
@@ -68,7 +66,6 @@ def _(
     DATA_DIR,
     OUTPUTS_DIR,
     json,
-    secrets,
     load_data,
     scheme,
 ):
@@ -79,8 +76,6 @@ def _(
     structure = DATA_DIR / "ephb1_structure.cif"
     recompute_likelihoods = False
     n_orders = 10
-    score_seed = secrets.randbits(32)
-    print(f"pMPNN scoring seed: {score_seed}")
     device = "cpu"
     batch_size = 32
     output_dir = OUTPUTS_DIR / "pmpnn_expression" / scheme.value
@@ -93,7 +88,6 @@ def _(
         n_orders,
         output_dir,
         recompute_likelihoods,
-        score_seed,
         structure,
     )
 
@@ -107,7 +101,6 @@ def _(
     n_orders,
     output_dir,
     recompute_likelihoods,
-    score_seed,
     load_scores,
     measurements,
     structure,
@@ -117,7 +110,6 @@ def _(
         structure,
         config["pmpnn_positions"],
         n_orders=n_orders,
-        seed=score_seed,
         batch_size=batch_size,
         device=device,
         cache_dir=OUTPUTS_DIR / "pmpnn_likelihoods",

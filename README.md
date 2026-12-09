@@ -47,7 +47,7 @@ of 1 for all three normalized measurements.
 
 ## Exploring the libraries
 
-Run `uv run marimo edit notebooks/libraries_overview.py` from this directory.
+Run `uv run marimo edit notebooks/01_libraries_overview.py` from this directory.
 The notebook displays figures from `kinase_design.plots`: activity versus
 expression, mutations from WT versus activity, and within-library pairwise
 Hamming distance distributions for all three libraries.
@@ -58,10 +58,10 @@ ProteinGen is temporarily an editable local dependency in `pyproject.toml`.
 
 ```bash
 uv sync
-uv run python scripts/train_lock_gp.py
+uv run python scripts/01_train_lock_gp.py
 ```
 
-`train_lock_gp.py` loads the redesigned library through `kinase_design.data`,
+`01_train_lock_gp.py` loads the redesigned library through `kinase_design.data`,
 receives a ProteinGen `ProteinDataset`, and fits separate LOCK-GP models for
 WT-normalized specific activity and expression. Training does not require a
 threshold; set a guidance threshold later with `model.with_target(value)`.
@@ -76,9 +76,9 @@ sequences. The current data have 538 sequences and 76 variable positions.
 ## Paper evaluations
 
 ```bash
-uv run marimo edit notebooks/gp_training.py
-uv run marimo edit notebooks/pmpnn_expression.py
-uv run marimo edit notebooks/product_of_marginals_approximation.py
+uv run marimo edit notebooks/02_gp_training.py
+uv run marimo edit notebooks/03_product_of_marginals_approximation.py
+uv run marimo edit notebooks/04_pmpnn_expression.py
 ```
 
 - **GP notebook:** fit models, held-out Spearman correlations, and guidance
@@ -88,15 +88,15 @@ uv run marimo edit notebooks/product_of_marginals_approximation.py
   predictions and select the activity guidance threshold.
 - **pMPNN notebook:** fit expression versus log likelihood on training rows and
   report held-out Spearman correlations. Draw fresh 15 random holdouts or
-  either GP split scheme. Draw fresh decoding orders for ProteinGen
-  teacher-forced scoring (10 per sequence, temperature 1). The fresh scoring
-  seed causes all 538 sequences to be scored each run. Scores are stored under
-  `outputs/pmpnn_likelihoods/` using the seed and other scoring settings as a key.
+  balanced holdouts. Reuse cached ProteinGen teacher-forced likelihoods
+  (10 orders per sequence, temperature 1), scoring missing rows with fresh orders.
+  Set `recompute_likelihoods = True` to rescore all 538 sequences. Scores are stored
+  under `outputs/pmpnn_likelihoods/`, keyed by structure and scoring settings.
 - **Product-of-marginals notebook:** compare pMPNN marginals with empirical completion
   frequencies and soft GP predictions with average completion predictions.
   Defaults to cached paper samples and evaluates them with the activity and
   expression GPs trained on the whole redesigned library. Missing checkpoints
-  trigger `scripts/train_lock_gp.py`. Set `regenerate_samples` to sample new
+  trigger `scripts/01_train_lock_gp.py`. Set `regenerate_samples` to sample new
   sequences using ProteinGen and evaluate them. Each regeneration uses a fresh
   seed, recorded with its output, and an independent decoding order per parent.
   The 100 completions of a parent reuse its remaining decoding order.
@@ -177,6 +177,62 @@ completions. Reconstruct full completions by replacing the parent's residues at
 Prediction errors are absolute differences in WT-normalized units; intervals
 bootstrap parents. TV distances use all 100 completions, matching the original
 analysis code (the attached manuscript caption says 50).
+
+## Guided sampling
+
+Fit the two GPs and the pMPNN expression regression once before sampling. The
+two training scripts are independent. Sampling loads both sets of fitted parameters.
+
+```bash
+uv run python scripts/01_train_lock_gp.py
+uv run python scripts/02_train_pmpnn_expression.py
+uv run python scripts/03_sample_guided.py
+```
+
+Settings live at the top of the script. `src/kinase_design/deg_particle_sampling.py` contains:
+
+- The sampling script composes two layers from `proteingen.modeling`.
+  `IndependentTargets` multiplies the threshold probabilities from the activity
+  and expression GPs. `MeanFieldEstimator` evaluates that joint predictor at
+  the expected one-hot features under pMPNN's masked-residue marginals.
+  Both the sampler and threshold sweep use `LOCKGP` with observation noise excluded.
+- `PMPNNExpression`: Gaussian expression regression calibrated on the full loaded
+  redesigned library, including WT. The pMPNN cache loader computes missing
+  scores rather than dropping measurements. Held-out evaluation remains in the
+  expression notebook.
+  The training script saves the regression coefficients, residual variance and
+  10 decoding orders in `outputs/pmpnn_expression/model.json`. Sampling reuses
+  these orders to score new sequences at temperature 1.
+- `sample_deg_then_particles`: DEG prefixes, 10 independent completions per prefix, then one
+  Bayes-weighted draw using activity × pMPNN-expression success probabilities.
+
+ProteinGen's general `sample_particles` takes proposal and log-likelihood
+callables. It supports terminal selection or repeated bootstrap resampling,
+including unnormalized likelihoods. This script uses terminal selection because
+pMPNN expression is calibrated on complete sequences. Selection is conditional
+on each fixed prefix; it does not correct the distribution of DEG prefixes.
+
+Design positions come from the loaded GP checkpoint. Newly fitted full-library
+models use 76 positions, giving **69 DEG + 7 completion** by default. Historical
+74-position checkpoints give **67 + 7**; the methods describe **67 + 8**. The
+remaining-position count stays editable and the actual counts are saved.
+Prefix guidance uses both GPs, and final selection uses both activity and pMPNN expression, as
+specified in the methods; the old scripts also offered activity-only prefixes
+and expression-only post-selection. This is a native reimplementation, not a
+claim of identical historical random draws.
+
+Defaults retain the paper's activity threshold 0.5, expression threshold 0.5,
+sampling temperature 0.3, and marginal temperature 1. Change these settings to
+match the threshold sweep for your fitted models. The notebook uses marginal
+temperature 0.3; set it here too when adopting that sweep's threshold. Expression
+scoring uses shared random orders for all candidates so identical sequences get identical scores, independent of
+batch composition. The cached calibration features averaged independently
+randomized orders; both estimate the same order-averaged log-likelihood feature.
+
+`outputs/guided_sampling/` receives all particles with normalized log weights
+and selection flags, the selected sequences, and sampling settings with paths to the fitted checkpoints.
+Duplicate sequences are retained, as expected for sampling with replacement.
+Full sampling is expensive; lower sequence/particle counts for a trial run.
 
 ## Before submission
 
