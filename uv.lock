@@ -2095,6 +2095,7 @@ name = "kinase-design"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "biopython" },
     { name = "marimo" },
     { name = "matplotlib" },
     { name = "numpy" },
@@ -2110,6 +2111,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "biopython", specifier = ">=1.86" },
     { name = "marimo", specifier = ">=0.26.1" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.5.5" },
