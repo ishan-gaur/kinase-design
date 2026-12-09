@@ -8,7 +8,7 @@ import torch
 
 from kinase_design.constants import DATA_DIR, OUTPUTS_DIR
 from kinase_design.data import load_data
-from kinase_design.deg_particle_sampling import fit_expression_regression
+from kinase_design.pmpnn_expression import fit_expression_regression
 from kinase_design.pmpnn_sampling import load_scores
 
 

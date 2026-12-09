@@ -5,9 +5,9 @@ from contextlib import contextmanager
 import pytest
 import torch
 from proteingen.data import ProteinDataset
-from proteingen.modeling import LOCKGP, IndependentTargets, MeanFieldEstimator, LOCKGPTokenizer, MPNNTokenizer, SimplexValuedPredictiveModel
+from proteingen.modeling import LOCKGP, IndependentTargets, MarginalImputationPredictor, LOCKGPTokenizer, MPNNTokenizer, SimplexValuedPredictiveModel
 
-from kinase_design.deg_particle_sampling import (
+from kinase_design.pmpnn_expression import (
     PMPNNExpression,
     fit_expression_regression,
 )
@@ -63,7 +63,7 @@ def test_masked_joint_probability_and_threshold_context():
         "activity": Gaussian(1.0),
         "expression": Gaussian(-1.0),
     }
-    activity_expression_scorer = MeanFieldEstimator(
+    activity_expression_scorer = MarginalImputationPredictor(
         generator, IndependentTargets(models), marginal_temperature=1.0
     )
     tokens = torch.tensor(
@@ -108,7 +108,7 @@ def test_expression_calibration_uses_dataset_observations():
 
 
 def test_expression_scores_are_stable_across_batches(monkeypatch):
-    from kinase_design import deg_particle_sampling
+    from kinase_design import pmpnn_expression
 
     def trajectory(sequences, model, orders, batch_size):
         assert model.temp == 1.0
@@ -119,7 +119,7 @@ def test_expression_scores_are_stable_across_batches(monkeypatch):
             ]
         }
 
-    monkeypatch.setattr(deg_particle_sampling, "compute_decoding_log_prob_trajectory", trajectory)
+    monkeypatch.setattr(pmpnn_expression, "compute_decoding_log_prob_trajectory", trajectory)
     generator = Marginals()
     model = PMPNNExpression(generator, [1.0, 2.0], 0.1, [[1, 0, 2], [2, 1, 0]], batch_size=2)
     tokens = generator.tokenizer(["AAA", "ACD", "AAA"], return_tensors="pt")[
@@ -135,9 +135,20 @@ def test_expression_scores_are_stable_across_batches(monkeypatch):
     assert torch.equal(rng_state, torch.random.get_rng_state())
     assert generator.temp == 0.3
 
-    joint = IndependentTargets({"expression": model, "activity": Gaussian(1.0)})
-    with model.with_target(-6.0), joint.with_target({"expression": -6.0}):
-        torch.testing.assert_close(joint.get_log_probs(tokens), model.get_log_probs(ohe))
+    activity_model = Gaussian(1.0)
+    joint = IndependentTargets({"expression": model, "activity": activity_model})
+    with (
+        model.with_target(-6.0),
+        activity_model.with_target(0.0),
+        joint.with_target({"expression": -6.0, "activity": 0.0}),
+    ):
+        activity_tokens = activity_model.tokenizer(
+            ["AAA", "ACD", "AAA"], return_tensors="pt"
+        )["input_ids"]
+        expected = model.get_log_probs(tokens) + activity_model.get_log_probs(
+            activity_tokens
+        )
+        torch.testing.assert_close(joint.get_log_probs(tokens), expected)
 
     masked = tokens.clone()
     masked[:, 0] = generator.tokenizer.mask_token_id

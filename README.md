@@ -189,11 +189,11 @@ uv run python scripts/02_train_pmpnn_expression.py
 uv run python scripts/03_sample_guided.py
 ```
 
-Settings live at the top of the script. `src/kinase_design/deg_particle_sampling.py` contains:
+The sampling settings and both guidance stages live in `scripts/03_sample_guided.py`.
 
 - The sampling script composes two layers from `proteingen.modeling`.
   `IndependentTargets` multiplies the threshold probabilities from the activity
-  and expression GPs. `MeanFieldEstimator` evaluates that joint predictor at
+  and expression GPs. `MarginalImputationPredictor` evaluates that joint predictor at
   the expected one-hot features under pMPNN's masked-residue marginals.
   Both the sampler and threshold sweep use `LOCKGP` with observation noise excluded.
 - `PMPNNExpression`: Gaussian expression regression calibrated on the full loaded
@@ -203,13 +203,13 @@ Settings live at the top of the script. `src/kinase_design/deg_particle_sampling
   The training script saves the regression coefficients, residual variance and
   10 decoding orders in `outputs/pmpnn_expression/model.json`. Sampling reuses
   these orders to score new sequences at temperature 1.
-- `sample_deg_then_particles`: DEG prefixes, 10 independent completions per prefix, then one
-  Bayes-weighted draw using activity × pMPNN-expression success probabilities.
+- The script generates DEG prefixes and draws 10 independent completions per prefix.
+  A second `IndependentTargets` combines the activity GP and `PMPNNExpression`
+  to weight the draw of one completed sequence.
 
-ProteinGen's general `sample_particles` takes proposal and log-likelihood
-callables. It supports terminal selection or repeated bootstrap resampling,
-including unnormalized likelihoods. This script uses terminal selection because
-pMPNN expression is calibrated on complete sequences. Selection is conditional
+ProteinGen's `sample_particles` completes independent copies of each prefix.
+`sample_reweighted_particles` scores the completions with the particle predictor and
+makes one weighted draw per prefix. Selection is conditional
 on each fixed prefix; it does not correct the distribution of DEG prefixes.
 
 Design positions come from the loaded GP checkpoint. Newly fitted full-library

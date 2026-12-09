@@ -1,18 +1,15 @@
-"""GP-guided prefixes followed by Bayesian selection of pMPNN completions."""
+"""Calibrate and score expression from ProteinMPNN sequence likelihoods."""
 
 import json
 from pathlib import Path
 
-import polars as pl
 import torch
 from proteingen.eval import compute_decoding_log_prob_trajectory
 from proteingen.modeling import (
-    DEG,
     PredictiveModel,
     ProteinMPNN,
     gaussian_binary_logits,
 )
-from proteingen.sampling import any_order_ancestral_step, sample, sample_particles
 from proteingen.sampling.sampling import tensor_to_string
 
 
@@ -104,89 +101,3 @@ class PMPNNExpression(PredictiveModel):
         **kwargs,
     ) -> torch.Tensor:
         return gaussian_binary_logits(*raw_output, self.target)
-
-
-@torch.no_grad()
-def sample_deg_then_particles(
-    generator: ProteinMPNN,
-    activity_expression_scorer: PredictiveModel,
-    expression: PMPNNExpression,
-    wild_type: str,
-    positions: list[int],
-    *,
-    n_sequences: int,
-    n_particles: int,
-    remaining_positions: int,
-    batch_size: int,
-) -> pl.DataFrame:
-    """DEG prefix, then independent completions and one weighted draw per prefix.
-
-    Condition the generator on structure and set temperatures/targets before
-    calling. Prefixes are held fixed during particle selection: this is a
-    conditional approximation, not exact posterior sampling over full sequences.
-    Returns all particles and their selection flags for inspection.
-    B: prefixes, S: flattened particles, P: sequence positions.
-    """
-    if not 0 < remaining_positions <= len(positions):
-        raise ValueError("remaining_positions must be between 1 and the design length")
-    if n_sequences < 1 or batch_size < 1:
-        raise ValueError("n_sequences and batch_size must be positive")
-
-    def propose(partial: torch.Tensor) -> torch.Tensor:
-        sequences = sample(generator, partial, live_preview=False)["sequences"]
-        return generator.tokenizer(sequences, return_tensors="pt")["input_ids"].to(
-            partial.device
-        )
-
-    def log_likelihood(completed: torch.Tensor) -> torch.Tensor:
-        with activity_expression_scorer.with_target({"activity": activity_expression_scorer.target["activity"]}):
-            activity = activity_expression_scorer.get_log_probs(
-                completed
-            )  # [S] - activity event log likelihood
-        return activity + expression.get_log_probs(completed)
-
-    deg_prefix_model = DEG(generator, activity_expression_scorer)
-    frames = []
-    for start in range(0, n_sequences, batch_size):
-        count = min(batch_size, n_sequences - start)
-        tokens = generator.tokenizer([wild_type] * count, return_tensors="pt")[
-            "input_ids"
-        ].to(generator.device)  # [B, P] - fixed WT context
-        tokens[:, positions] = generator.tokenizer.mask_token_id
-        for step in range(len(positions) - remaining_positions):
-            any_order_ancestral_step(
-                deg_prefix_model,
-                tokens,
-                n_parallel=1,
-                mask_token_id=generator.tokenizer.mask_token_id,
-            )
-            print(
-                f"Prefixes {start + 1}–{start + count}: DEG {step + 1}/{len(positions) - remaining_positions}",
-                flush=True,
-            )
-
-        result = sample_particles(
-            propose, log_likelihood, tokens, n_particles=n_particles
-        )
-        sequences = tensor_to_string(
-            result["particles"].flatten(0, 1), generator.tokenizer
-        )
-        frames.append(
-            pl.DataFrame(
-                {
-                    "prefix": [
-                        start + i for i in range(count) for _ in range(n_particles)
-                    ],
-                    "particle": list(range(n_particles)) * count,
-                    "sequence": sequences,
-                    "log_weight": result["log_weights"].flatten().cpu().tolist(),
-                    "selected": [
-                        j == index
-                        for index in result["indices"].tolist()
-                        for j in range(n_particles)
-                    ],
-                }
-            )
-        )
-        print(f"Selected {start + count}/{n_sequences} sequences", flush=True)
-    return pl.concat(frames)
